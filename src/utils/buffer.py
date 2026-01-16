@@ -7,7 +7,7 @@ class ReplayBuffer:
         self.obs_dim=obs_dim
         self.act_dim=act_dim
 
-        #一共需要六个量来描述一次训练
+        #一共需要6+2个量来描述一次训练
         self.obs_buf=np.zeros((capacity, obs_dim),dtype=np.float32)
         self.next_obs_buf=np.zeros((capacity, obs_dim),dtype=np.float32)
         self.act_buf=np.zeros((capacity, act_dim),dtype=np.float32)
@@ -16,15 +16,22 @@ class ReplayBuffer:
         self.cost_buf=np.zeros(capacity,dtype=np.float32)
         self.done_buf=np.zeros(capacity,dtype=np.bool_)
 
+        self.log_prob_buf=np.zeros(capacity,dtype=np.float32)
+        self.value_buf=np.zeros(capacity,dtype=np.float32)
+
         self.ptr=0
         self.size=0
 
-    def store(self, obs, action, reward, next_obs, done, cost=0.0):
+    #一个状态需要6+2个量来存：obs action reward next_obs done cost
+    def store(self, obs, action, reward, next_obs, done, cost, log_prob, value):
         self.obs_buf[self.ptr] = obs
         self.act_buf[self.ptr]=action
         self.reward_buf[self.ptr]=reward
         self.cost_buf[self.ptr]=cost
         self.done_buf[self.ptr]=done
+        #新增0115
+        self.log_prob_buf[self.ptr]=log_prob
+        self.value_buf[self.ptr]=value
 
         if done:
             self.next_obs_buf[self.ptr]=np.zeros_like(obs)
@@ -43,7 +50,9 @@ class ReplayBuffer:
             'action': torch.FloatTensor(self.act_buf[idxs]),
             'reward': torch.FloatTensor(self.reward_buf[idxs]),
             'cost': torch.FloatTensor(self.cost_buf[idxs]),
-            'done': torch.FloatTensor(self.done_buf[idxs])
+            'done': torch.FloatTensor(self.done_buf[idxs]),
+            'log_prob': torch.FloatTensor(self.log_prob_buf[idxs]),
+            'value':  torch.FloatTensor(self.value_buf[idxs])
         }
 
         return batch

@@ -1,0 +1,32 @@
+# config.yaml - Safe PPO配置
+
+# 训练参数
+training:
+  num_episodes: 500      # 训练轮数
+  max_steps: 500         # 每轮最大步数
+  batch_size: 2048       # 批次大小
+  update_epochs: 10      # 每批训练次数
+  
+# 网络结构
+network:
+  hidden_dim1: 128       # 隐藏层维度
+  hidden_dim2: 64
+  use_layernorm: true    # 是否使用LayerNorm
+  activation: "tanh"     # 激活函数: "tanh"或"relu"
+  
+# PPO超参数  
+ppo:
+  learning_rate: 0.0003  # 学习率 3e-4
+  gamma: 0.99            # 折扣因子
+  clip_range: 0.2        # PPO裁剪范围
+  gae_lambda: 0.95       # GAE参数
+  
+  # 损失权重
+  value_coef: 0.5        # 价值损失权重
+  entropy_coef: 0.01     # 熵损失权重
+  safety_coef: 0.01      # 安全损失权重
+  
+# 环境参数  
+environment:
+  max_angle: 0.4         # 最大安全角度
+  unsafe_penalty: 1.0    # 不安全惩罚
