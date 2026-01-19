@@ -2,31 +2,47 @@ import torch
 import torch.nn as nn
 
 class ActorCritic(nn.Module):
-    def __init__(self, obs_dim, act_dim):
+    def __init__(self, obs_dim, act_dim, hidden_dim, use_layernorm, activation): #gai!
         super().__init__()
 
-        self.shared_layer1=nn.Linear(obs_dim,128)
-        self.norm1=nn.LayerNorm(128) #normalized = (features - mean) / std
-        self.shared_layer2=nn.Linear(128,64) #test4: 将第一层和norm1改成128维 最高达362.9，但最终仅为255.3
-        self.norm2=nn.LayerNorm(64)
+        self.shared_layer1=nn.Linear(obs_dim,hidden_dim)
+        self.shared_layer2=nn.Linear(hidden_dim,64) #test4: 将第一层和norm1改成128维 最高达362.9，但最终仅为255.3
+        
         self.actor_head=nn.Linear(64,act_dim)
-        self.critic_head=nn.Linear(64,1)
+        self.critic_head=nn.Linear(64,1) #value不是由具体函数实现的？
 
-        self.activation=nn.Tanh() #test2:将ReLU换成了Tanh 平均奖励从80.2直接增长至136.9
+        if use_layernorm:
+            self.norm1 = nn.LayerNorm(self.shared_layer1.out_features) #normalized = (features - mean) / std
+            self.norm2 = nn.LayerNorm(self.shared_layer2.out_features)
+        else:
+            self.norm1 = None
+            self.norm2 = None
+
+        if activation == "tanh":
+            self.activation = nn.Tanh()
+        elif activation == "relu":
+            self.activation = nn.ReLU()
+        elif activation == "leaky_relu":
+            self.activation = nn.LeakyReLU(0.01)
+        else:
+            self.activation = nn.Tanh() #test2:将ReLU换成了Tanh 平均奖励从80.2直接增长至136.9
+
+        self.use_layernorm=use_layernorm
 
     def forward(self, obs):
         features=self.shared_layer1(obs)
-        features=self.norm1(features)
+        if(self.use_layernorm):
+            features=self.norm1(features)
         features=self.activation(features)
         features=self.shared_layer2(features)
-        features=self.norm2(features)     #test3:加入两层归一化后 平均奖励从136.9剧增至254.2 原理：强制都在同一条件下学习 学习效率提高！
+        if(self.use_layernorm):
+            features=self.norm2(features)     #test3:加入两层归一化后 平均奖励从136.9剧增至254.2 原理：强制都在同一条件下学习 学习效率提高！
         features=self.activation(features) #并且根据tanh函数性质 归一化后学习效率显著增大 在（-1，1）间的梯度明显
 
         action_logits=self.actor_head(features)
         action_probs=torch.softmax(action_logits,dim=-1) #检查概率和为1
 
-        state_value=self.critic_head(features)
-
+        state_value=self.critic_head(features) #sharedlayer和独立的layer会不会有性能上的差异？
         return action_probs, state_value
     
 """

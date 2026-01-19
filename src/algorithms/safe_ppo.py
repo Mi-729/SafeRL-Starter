@@ -6,7 +6,7 @@ import numpy as np
 class SafePPO:
     def __init__(self, actor_critic, clip_range=0.2, lr=3e-4,   #test5:lr从3e-4改为1e-3 效果非常差 255.3->75.2 test6:lr=1e-4 初期增长慢 超过100后最终达到259.1
                  value_coef=0.5, entropy_coef=0.01, safety_coef=0.1, 
-                 gamma=0.9, gae_lambda=0.95):
+                 gamma=0.9, gae_lambda=0.95, max_grad_norm=0.5):
         self.actor_critic=actor_critic
         self.clip_range=clip_range #每次最多在什么范围内调整
 
@@ -14,10 +14,11 @@ class SafePPO:
         self.entropy_coef=entropy_coef
         self.safety_coef=safety_coef
 
-        self.gamma=gamma
+        self.gamma=gamma #gae函数所需
         self.gae_lambda=gae_lambda
+        self.max_grad_norm = max_grad_norm  # 保存到实例变量
 
-        self.optimizer=optim.Adam(actor_critic.parameters(),lr=lr) #?
+        self.optimizer=optim.Adam(actor_critic.parameters(),lr=lr)
     
     def select_action(self, state):
         if isinstance(state, np.ndarray):
@@ -30,11 +31,11 @@ class SafePPO:
 
             log_prob=dist.log_prob(action) #转对数避免数值下溢
 
-            return action.item(), log_prob.item(), value.item() #item()将torch.tensor转化为一个python量（一维）
+        return action.item(), log_prob.item(), value.item() #item()将torch.tensor转化为一个python量（一维）
         
     def compute_gae(self, rewards, values, dones, next_value): #先写更易于理解的版本，并不高效
         T=len(rewards)
-        advantages=[]
+        advantages=[] #这一步的value和先前平均value的差值
 
         #gae从后往前计算
         gae=0.0
@@ -119,6 +120,8 @@ class SafePPO:
             safety_loss=batch['cost'].mean()
         else:
             safety_loss=torch.tensor(0.0,device=state.device)
+
+        #几种loss的单位一样吗？
         
         #total_loss
         total_loss = (
@@ -153,7 +156,7 @@ class SafePPO:
             # 梯度裁剪（防止梯度爆炸
             torch.nn.utils.clip_grad_norm_(
                 self.actor_critic.parameters(),  #parameters存贮着我的神经网络每一层需要优化的信息
-                max_norm=0.5  # 限制梯度最大范数为0.5
+                max_norm=self.max_grad_norm  # 限制梯度最大范数为0.5
             )
             # 假设有3个参数，梯度分别是[10.0, -5.0, 20.0]
             # 计算梯度范数 = sqrt(10² + (-5)² + 20²) = sqrt(100+25+400) = sqrt(525) ≈ 22.91
@@ -161,7 +164,7 @@ class SafePPO:
             # 缩放因子 = min(1, 0.5/22.91) = min(1, 0.0218) = 0.0218
             # 裁剪后的梯度 = [10*0.0218, -5*0.0218, 20*0.0218] = [0.218, -0.109, 0.436]
 
-            self.optimizer.step() #根据已给出的梯度去优化训练那些参数
+            self.optimizer.step() #根据已给出的梯度去优化训练那些参数 step?
 
             epoch_losses={}
             for key, value in loss_info.items(): #items遍历字典
@@ -174,7 +177,7 @@ class SafePPO:
             
         avg_losses = {}
         if all_losses:  #安全检查
-            for key in all_losses[0].keys(): #只取0轮 不够健壮但也够用
-                avg_losses[key] = np.mean([loss[key] for loss in all_losses]) #将字典all_losses
+            for key in all_losses[0].keys(): #只取0轮 不够健壮但也够用 待优化！！
+                avg_losses[key] = np.mean([loss[key] for loss in all_losses]) #将字典all_losses转换为对应key的numpy数组
         
         return avg_losses

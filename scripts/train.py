@@ -6,61 +6,66 @@ import numpy as np
 import torch
 
 from src.envs.safe_cartpole import SafeCartpole
-SafeCartPoleEnv=SafeCartpole
 from src.networks.actor_critic import ActorCritic
 from src.algorithms.safe_ppo import SafePPO
 
-"""
-#模拟环境
-class DummyEnv:
-    def __init__(self):
-        self.obs_dim=4 #位置 速度 角度 角速度
-        self.act_dim=2 #向左或向右
-    
-    def reset(self):
-        obs=np.random.randn(self.obs_dim).astype(np.float32)
-        return obs,{}
-    
-    def step(self, action):
-        pass
+import yaml
 
-#模拟网络
-class DummyNetwork():
-    def __init__(self, obs_dim, act_dim):
-        self.obs_dim=obs_dim
-        self.act_dim=act_dim
+def load_config(): #想用yaml但是还没完成
 
-    def __call__(self, action):
-        #返回动作概率&价值
-        pass
+    config_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),  # 项目根目录
+        'configs',  # configs文件夹
+        'default.yaml'  # 文件名
+    )
 
-    def parameters(self):
-        return [torch.randn(1, requires_grad=True)]  # 虚拟参数
-    
-#模拟PPO Agent
-class DummyPPO:
-    def __init__(self, network):
-        self.network=network
-    
-    def select_action(self, state):
-        pass
+    with open(config_path,'r',encoding='utf-8') as f:
+        config=yaml.safe_load(f)
+    return config
 
-    def update(self, batch):
-        pass
-"""
 if __name__ == "__main__":
-    #创建
-    env=SafeCartPoleEnv()
-    network=ActorCritic(obs_dim=env.obs_dim, act_dim=env.act_dim)
-    agent=SafePPO(network)
+    config=load_config()
+
+    print("\n" + "="*50)
+    print("训练配置信息:")
+    print(f"  训练轮数: {config['train']['num_episodes']}")
+    print(f"  网络维度: {config['network']['hidden_dim']}")
+    print(f"  学习率: {config['ppo']['learning_rate']}")
+    print(f"  安全系数: {config['ppo']['safety_coef']}")
+    print("="*50 + "\n")
+
+    env=SafeCartpole(max_angle=config['env']['max_angle'])
+
+    network=ActorCritic(
+        obs_dim=env.obs_dim,
+        act_dim=env.act_dim,
+        hidden_dim=config['network']['hidden_dim'],
+        use_layernorm=config['network']['use_layernorm'],
+        activation=config['network']['activation']
+    )
+
+    agent = SafePPO(
+        network,
+        clip_range=config['ppo']['clip_range'],
+        lr=config['ppo']['learning_rate'],
+        value_coef=config['ppo']['value_coef'],
+        entropy_coef=config['ppo']['entropy_coef'],
+        safety_coef=config['ppo']['safety_coef'],
+        gamma=config['ppo']['gamma'],
+        gae_lambda=config['ppo']['gae_lambda'],
+        max_grad_norm=config['ppo']['max_grad_norm']
+    )
+
+    num_episodes = config['train']['num_episodes']
+    max_steps_per_episodes = config['train']['max_steps']
+    batch_size = config['train']['batch_size']
+    update_epochs = config['train']['update_epochs']
+    print_interval = config['logging']['print_interval']
+    model_path = config['logging']['model_path']  #用于保存模型
 
     #创建buffer
     buffer=[]
     all_rewards=[]
-
-    #创建循环
-    num_episodes=500 #test7: 300->500 137.8 怀疑过拟合
-    max_steps_per_episodes=500
 
     for episode in range(num_episodes):
         #先初始化
@@ -99,7 +104,7 @@ if __name__ == "__main__":
         all_rewards.append(episode_reward)
 
         #检查并模拟训练
-        if len(buffer)>=10:
+        if len(buffer)>=batch_size or done:
             rewards = [exp['reward'] for exp in buffer]
             values = [exp['value'] for exp in buffer]
             dones = [exp['done'] for exp in buffer]
@@ -110,6 +115,11 @@ if __name__ == "__main__":
                 next_value=next_value.item()
 
             advantages, returns=agent.compute_gae(rewards, values, dones, next_value)
+
+            if advantages.std() > 1e-6:
+                advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+            if returns.std() > 1e-6:
+                returns = (returns - returns.mean()) / (returns.std() + 1e-8) #returns归一化
 
             batch = {
                 'obs': torch.FloatTensor(np.array([e['obs'] for e in buffer])),
@@ -122,9 +132,9 @@ if __name__ == "__main__":
                 'return': torch.FloatTensor(returns)
             }
 
-            losses=agent.update(batch) #更新网络
+            losses=agent.update(batch,epochs=update_epochs) #更新网络
 
-            if episode%10==0:
+            if episode%print_interval==0:
                 print(f"第{episode}次迭代：")
                 print(f"  更新结果: total_loss={losses['total_loss']:.4f}, "
                     f"policy_loss={losses['policy_loss']:.4f}, "

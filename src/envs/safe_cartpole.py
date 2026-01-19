@@ -33,7 +33,7 @@ class SafeCartpole:
         info['safe'] = (cost == 0.0)
         info['max_angle'] = self.max_angle
 
-        return obs, reward, cost, done, truncated, info
+        return obs, reward, cost, done, truncated, info #增加了cost 并更新了info
 
     def get_safety_states(self):
         if self.total_steps==0:
